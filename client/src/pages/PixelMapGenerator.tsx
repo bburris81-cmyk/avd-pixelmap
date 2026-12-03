@@ -313,19 +313,23 @@ export default function PixelMapGenerator() {
               );
             })()}
 
-            {/* Instruction block — in the larger black region */}
-            {(canvasW > mediaW || canvasH > mediaH) && (() => {
-              const rightW  = PREVIEW_W - prevMediaW;
-              const bottomH = PREVIEW_H - prevMediaH;
+            {/* Instruction block — in the larger black region when it fits,
+                otherwise moved up into the bottom-center of the viewable media
+                with a drop shadow (matches the PNG renderer). */}
+            {(() => {
+              const rightW  = Math.max(0, PREVIEW_W - prevMediaW);
+              const bottomH = Math.max(0, PREVIEW_H - prevMediaH);
               const rightArea  = rightW * PREVIEW_H;
               const bottomArea = PREVIEW_W * bottomH;
               const fs = Math.max(6, baseLabelFont - 2);
+              const dimReserve = baseLabelFont + 8;
+              const blockH = fs * 1.8 * 3;
 
-              if (bottomArea >= rightArea && bottomH > 40) {
+              if (bottomArea >= rightArea && bottomH - dimReserve >= blockH + 4) {
                 return (
                   <div className="preview-label" style={{
-                    left: PREVIEW_W / 2, top: prevMediaH + bottomH / 2,
-                    transform: "translate(-50%,-50%)",
+                    left: PREVIEW_W / 2, top: prevMediaH + (bottomH - dimReserve) / 2,
+                    transform: "translate(-50%,-50%)", textShadow: "none",
                     fontSize: fs, textAlign: "center", lineHeight: "1.8", whiteSpace: "nowrap",
                   }}>
                     Create Viewable Media at {mediaW} x {mediaH}<br/>
@@ -333,12 +337,13 @@ export default function PixelMapGenerator() {
                     Render as MP4 @20-25mbps
                   </div>
                 );
-              } else if (rightW > 60) {
-                const rFs = Math.min(fs, Math.max(5, Math.round(rightW / 14)));
+              }
+              const rFs = Math.min(fs, Math.max(5, Math.round(rightW / 14)));
+              if (rightArea > bottomArea && rightW > 60 && rFs >= fs * 0.75) {
                 return (
                   <div className="preview-label" style={{
                     left: prevMediaW + rightW / 2, top: PREVIEW_H / 2,
-                    transform: "translate(-50%,-50%)",
+                    transform: "translate(-50%,-50%)", textShadow: "none",
                     fontSize: rFs, textAlign: "center", lineHeight: "1.7",
                     maxWidth: rightW - 16, overflow: "hidden",
                   }}>
@@ -348,7 +353,23 @@ export default function PixelMapGenerator() {
                   </div>
                 );
               }
-              return null;
+              // Not enough black area — place under "Viewable Media", above the media's bottom edge
+              const visW = Math.min(prevMediaW, PREVIEW_W);
+              const visH = Math.min(prevMediaH, PREVIEW_H);
+              const bottomLimit = bottomH >= dimReserve ? visH : PREVIEW_H - dimReserve;
+              const ib = fitLabel([`Create Viewable Media at ${mediaW} x ${mediaH}`], fs, visW / 2, Math.min(18, visW / 4), visW);
+              return (
+                <div className="preview-label" style={{
+                  left: ib.x, top: bottomLimit - 4,
+                  transform: "translate(-50%,-100%)",
+                  textShadow: "1px 1px 3px rgba(0,0,0,0.9), 0 0 4px rgba(0,0,0,0.8)",
+                  fontSize: ib.fs, textAlign: "center", lineHeight: "1.6", whiteSpace: "nowrap",
+                }}>
+                  Create Viewable Media at {mediaW} x {mediaH}<br/>
+                  Place within {canvasW} x {canvasH} project<br/>
+                  Render as MP4 @20-25mbps
+                </div>
+              );
             })()}
 
             {/* "No Media / Leave Black" — in the smaller black region */}

@@ -167,29 +167,66 @@ export function renderPixelMap(input: PixelMapInput): HTMLCanvasElement {
     }
   }
 
-  // Instructions (in larger region)
+  // Instructions — in the larger black region when the block fits there at a
+  // legible size. When the black strip is too short (or too narrow), the block
+  // moves up into the bottom-center of the viewable media area instead, with a
+  // drop shadow so it reads against the gray. It is never shrunk to squeeze in.
   // Reserve space for the dimension label at the very bottom/right edge
   const dimReserve = dimFont * 2 + 20;
+  const minInstrFont = Math.max(24, Math.round(instrFont * 0.75));
+  const line1 = `Create Viewable Media at ${mW} x ${mH}`;
+  const line2 = `Place within ${cW} x ${cH} project`;
+  const line3 = "Render as MP4 @20-25mbps";
+  // 3-line block spans iY - 2.1f .. iY + 2.1f (lines at -1.5f, -0.1f, +1.5f)
+  const blockHalf = (f: number) => f * 2.1;
+  const blockPad = (f: number) => Math.max(10, Math.round(f * 0.4));
 
-  if (bottomArea >= rightArea && bottomH > 200) {
-    // Bottom region — center instructions but keep above the canvas-width dimension label
+  let instrPlaced = false;
+
+  if (bottomArea >= rightArea && bottomH > 0) {
     const usableTop = mH;
     const usableBot = cH - dimReserve;
-    const iY = usableTop + (usableBot - usableTop) / 2;
-    const iFont = fitFont(`Create Viewable Media at ${mW} x ${mH}`, instrFont, cW * 0.95);
-    drawText(ctx, `Create Viewable Media at ${mW} x ${mH}`, cW / 2, iY - iFont * 1.5, iFont, RED, false);
-    drawText(ctx, `Place within ${cW} x ${cH} project`,     cW / 2, iY - iFont * 0.1, iFont, RED, false);
-    drawText(ctx, "Render as MP4 @20-25mbps",                cW / 2, iY + iFont * 1.5, iFont, RED, false);
-  } else if (rightArea > bottomArea && rightW > 200) {
+    const iFont = fitFont(line1, instrFont, cW * 0.95);
+    const need = blockHalf(iFont) * 2 + blockPad(iFont) * 2;
+    if (iFont >= minInstrFont && usableBot - usableTop >= need) {
+      const iY = usableTop + (usableBot - usableTop) / 2;
+      drawText(ctx, line1, cW / 2, iY - iFont * 1.5, iFont, RED, false);
+      drawText(ctx, line2, cW / 2, iY - iFont * 0.1, iFont, RED, false);
+      drawText(ctx, line3, cW / 2, iY + iFont * 1.5, iFont, RED, false);
+      instrPlaced = true;
+    }
+  } else if (rightArea > bottomArea && rightW > 0) {
     const iX = mW + rightW / 2;
     const iY = cH / 2;
-    const iFont = fitFont("Render as MP4 @20-25mbps", instrFont, rightW);
+    const iFont = fitFont(line3, instrFont, rightW);
     const lh = iFont * 1.4;
-    drawText(ctx, "Create Viewable Media",           iX, iY - lh * 2.5, iFont, RED, false);
-    drawText(ctx, `at ${mW} x ${mH}`,               iX, iY - lh * 1.5, iFont, RED, false);
-    drawText(ctx, "Place within",                    iX, iY - lh * 0.3, iFont, RED, false);
-    drawText(ctx, `${cW} x ${cH} project`,          iX, iY + lh * 0.7, iFont, RED, false);
-    drawText(ctx, "Render as MP4 @20-25mbps",        iX, iY + lh * 2,   iFont, RED, false);
+    // Must also fit width-wise for the widest wrapped line
+    ctx.font = `bold ${iFont}px Verdana`;
+    const widest = Math.max(...["Create Viewable Media", `at ${mW} x ${mH}`, "Place within", `${cW} x ${cH} project`, line3]
+      .map(t => ctx.measureText(t).width));
+    if (iFont >= minInstrFont && widest <= rightW - 2 * blockPad(iFont) - dimFont * 2.5) {
+      drawText(ctx, "Create Viewable Media",  iX, iY - lh * 2.5, iFont, RED, false);
+      drawText(ctx, `at ${mW} x ${mH}`,       iX, iY - lh * 1.5, iFont, RED, false);
+      drawText(ctx, "Place within",           iX, iY - lh * 0.3, iFont, RED, false);
+      drawText(ctx, `${cW} x ${cH} project`,  iX, iY + lh * 0.7, iFont, RED, false);
+      drawText(ctx, line3,                    iX, iY + lh * 2,   iFont, RED, false);
+      instrPlaced = true;
+    }
+  }
+
+  if (!instrPlaced) {
+    // Fallback: bottom-center of the viewable media, just above its bottom edge.
+    const visW = Math.min(mW, cW);
+    const visH = Math.min(mH, cH);
+    const iFont = Math.max(minInstrFont, fitFont(line1, instrFont, visW - dimFont * 5));
+    const pad = blockPad(iFont);
+    // If the canvas-width label sits inside the media (no black strip below), stay above it
+    const bottomLimit = bottomH >= dimReserve ? visH : Math.min(visH, cH - dimReserve);
+    const iY = bottomLimit - pad - blockHalf(iFont);
+    const mediaBox = { x0: dimFont * 2.5, y0: 0, x1: visW, y1: bottomLimit };
+    drawText(ctx, line1, visW / 2, iY - iFont * 1.5, iFont, RED, true, false, mediaBox);
+    drawText(ctx, line2, visW / 2, iY - iFont * 0.1, iFont, RED, true, false, mediaBox);
+    drawText(ctx, line3, visW / 2, iY + iFont * 1.5, iFont, RED, true, false, mediaBox);
   }
 
   // ── Dimension callouts — clamped to visible canvas bounds
@@ -205,7 +242,7 @@ export function renderPixelMap(input: PixelMapInput): HTMLCanvasElement {
 
   // Canvas width — bottom center, but avoid overlapping instruction text
   // Place it at the very bottom edge
-  drawText(ctx, String(cW), cW / 2, cH - dimFont / 2 - 4, dimFont, RED, false);
+  drawText(ctx, String(cW), cW / 2, cH - dimFont / 2 - 4, dimFont, RED, bottomH < dimFont * 1.5);
 
   // Canvas height — right edge, vertical
   // If right strip is narrow and has "No Media" text, push below media boundary
